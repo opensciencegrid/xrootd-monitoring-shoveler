@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -208,17 +209,36 @@ func CheckToken(config shoveler.Config) {
 		}
 	}
 
-	// Check that the issuer is correct
-	if token.Claims.(jwt.MapClaims)["scope"] != "my_rabbit_server.write:xrd-mon/shoveled-xrd" {
-		if token.Claims.(jwt.MapClaims)["scope"] == nil {
-			spinnerToken.Fail("Token doesn't have the scope claim, should be my_rabbit_server.write:xrd-mon/shoveled-xrd")
+	// Check that the token grants the scope the shoveler needs; other scopes are allowed
+	claims := token.Claims.(jwt.MapClaims)
+	if !tokenHasScope(claims, requiredScope) {
+		if claims["scope"] == nil {
+			spinnerToken.Fail("Token doesn't have the scope claim, should include " + requiredScope)
 		} else {
-			spinnerToken.Fail("Token scope is not correct: " + token.Claims.(jwt.MapClaims)["scope"].(string) + " should be my_rabbit_server.write:xrd-mon/shoveled-xrd")
+			spinnerToken.Fail(fmt.Sprintf("Token scope is not correct: %v should include %s", claims["scope"], requiredScope))
 		}
 	}
 
 	//token.Claims.(jwt.MapClaims).VerifyIssuer(config.AmqpIssuer, true)
 	spinnerToken.Success()
+}
+
+// requiredScope is the scope the shoveler needs to publish to RabbitMQ.
+const requiredScope = "my_rabbit_server.write:xrd-mon/shoveled-xrd"
+
+// tokenHasScope reports whether the token's space-separated scope claim
+// contains scope. Extra scopes in the claim are allowed.
+func tokenHasScope(claims jwt.MapClaims, scope string) bool {
+	scopes, ok := claims["scope"].(string)
+	if !ok {
+		return false
+	}
+	for _, s := range strings.Fields(scopes) {
+		if s == scope {
+			return true
+		}
+	}
+	return false
 }
 
 func CheckPrometheusEndpoint(metricsPort int) (ShovelerStats, error) {
